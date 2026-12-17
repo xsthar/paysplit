@@ -7,7 +7,7 @@ import { apiUrl } from "@/live/api";
 /** Whether this sign-in still owes a two-factor code. null when the API can't be reached: it refuses the rest anyway. */
 const loadTwoFactor = cache(async (): Promise<TwoFactorState | null> => {
   const token = await (await auth()).getToken();
-  const res = await fetch(`${apiUrl}/v1/two-factor`, {
+  const res = await fetch(`${apiUrl()}/v1/two-factor`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   }).catch(() => null);

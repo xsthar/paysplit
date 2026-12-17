@@ -1687,10 +1687,16 @@ export function AdminLogin({
         <footer className="flex min-h-[72px] flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3 text-sm sm:px-8">
           <div className="flex flex-wrap items-center gap-x-3">
             <span>Paysplit 2026</span>
-            <a className="text-field-hint underline" href="https://paysplits.vercel.app/terms">
+            <a
+              className="text-field-hint underline"
+              href={`${process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"}/terms`}
+            >
               Terms of Use
             </a>
-            <a className="text-field-hint underline" href="https://paysplits.vercel.app/privacy">
+            <a
+              className="text-field-hint underline"
+              href={`${process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"}/privacy`}
+            >
               Privacy Policy
             </a>
           </div>

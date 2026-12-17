@@ -1,9 +1,14 @@
 /** Public address, not a secret. Set NEXT_PUBLIC_API_URL to use another API, as local development does. */
-export const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "https://paysplit-api.vercel.app";
+export function apiUrl() {
+  const url = process.env.NEXT_PUBLIC_API_URL;
+  if (url) return url.replace(/\/$/, "");
+  if (process.env.NODE_ENV === "development") return "http://localhost:4000";
+  throw new Error("Configure NEXT_PUBLIC_API_URL for this admin deployment.");
+}
 
 /** Calls the API from the browser. Throws an Error whose message is safe to show. */
 export async function call<T>(token: string | null, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${apiUrl}${path}`, {
+  const res = await fetch(`${apiUrl()}${path}`, {
     headers: {
       Authorization: `Bearer ${token}`,
       ...(body ? { "Content-Type": "application/json" } : {}),

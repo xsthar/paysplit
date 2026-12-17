@@ -12,7 +12,7 @@ import { apiUrl } from "./api";
 /** Reads from the API as the signed-in member of staff. null when there is no such thing; anything else throws. */
 async function load<T>(path: string): Promise<T | null> {
   const token = await (await auth()).getToken();
-  const res = await fetch(`${apiUrl}/v1/admin/${path}`, {
+  const res = await fetch(`${apiUrl()}/v1/admin/${path}`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   });

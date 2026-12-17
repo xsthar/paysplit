@@ -3,16 +3,16 @@ PAYSPLIT: NOTE FOR REVIEWERS
 PaySplit splits a salary automatically. Each member gets their own salary account number. When a salary lands, the member's rules run on it: a percentage here, a fixed amount there, into savings wallets and out to other people's bank accounts. Every kobo is recorded in a double-entry ledger.
 
 LINKS
-Code: https://github.com/EmeditWeb/paysplit-payment
-Web app: https://paysplits.vercel.app
-Admin dashboard: https://paysplit-admin.vercel.app
-API documentation: https://paysplit-api.vercel.app/docs
-Demo video: the short walkthrough video is in the README of the repository and plays from there.
+Code: https://github.com/xsthar/paysplit
+Web app: http://localhost:3000
+Admin dashboard: http://localhost:3001
+API documentation: http://localhost:4000/docs
+These addresses are for local development. The walkthrough requires the full sandbox setup described in section 2.
 
 Everything runs in sandbox or test mode. No real money moves and no real identity data is needed.
 
 
-1. TRY IT WITHOUT INSTALLING ANYTHING
+1. TRY THE SANDBOX AFTER SETUP
 
 1. Open the web app and sign up with your email. A 6-digit code is sent to you.
 2. You can set up your employer, a wallet, a bank beneficiary and split rules straight away. Rules stay as drafts and money stays locked until your identity is verified. The API enforces this, not only the screens.
@@ -27,8 +27,8 @@ Everything runs in sandbox or test mode. No real money moves and no real identit
 
 You need Node.js 22 or newer, pnpm 11 and Git. On Windows, clone into a short folder such as C:\dev.
 
-git clone https://github.com/EmeditWeb/paysplit-payment.git
-cd paysplit-payment
+git clone https://github.com/xsthar/paysplit.git
+cd paysplit
 pnpm install
 pnpm secrets:set
 pnpm secrets:check
@@ -58,11 +58,11 @@ To open the admin dashboard, set the user's public metadata in the Clerk dashboa
 
 3. USING THE API DOCUMENTATION AND GETTING A BEARER TOKEN
 
-The documentation is at https://paysplit-api.vercel.app/docs. It lists every endpoint, input, answer and error code, and you can send requests from the page. It is generated from the same schemas that check the requests, so it can't drift from the code. The raw OpenAPI file is at https://paysplit-api.vercel.app/v1/openapi.json.
+The documentation is at http://localhost:4000/docs. It lists documented endpoints and their schemas. You can send requests from the page. It is generated from the same schemas that check the requests, so it can't drift from the code. The raw OpenAPI file is at http://localhost:4000/v1/openapi.json.
 
 There is no permanent API key for members. Each request carries the session token of a signed-in member:
 
-1. Sign in at https://paysplits.vercel.app.
+1. Sign in at http://localhost:3000.
 2. Open the browser's developer tools (F12) and go to the Console tab.
 3. Run this line and copy the result, without the quotes:
    await window.Clerk.session.getToken()
@@ -70,10 +70,10 @@ There is no permanent API key for members. Each request carries the session toke
    Authorization: Bearer YOUR_TOKEN
 5. Try GET /v1/me first.
 
-The token lasts 60 seconds on purpose, so a stolen one is of little use. If you get a 401, run the line again for a new one. For staff endpoints (/v1/admin), do the same while signed in to the admin dashboard.
+Use a short-lived test session token only with the matching local API. Keep it private. If you get a 401, run the line again for a new one. For staff endpoints (/v1/admin), do the same while signed in to the admin dashboard.
 
 Quick test in a terminal:
-curl https://paysplit-api.vercel.app/v1/me -H "Authorization: Bearer YOUR_TOKEN"
+curl http://localhost:4000/v1/me -H "Authorization: Bearer YOUR_TOKEN"
 
 GET /v1/health and GET /v1/ready need no token.
 
@@ -108,7 +108,7 @@ Our own two-factor authentication. It uses standard authenticator codes (RFC 623
 5. TOOLS, AND WHY EACH ONE
 
 This is the short version. For the detailed review of each tool, with the alternatives we considered and the trade-offs, see docs/TOOL-CHOICES.md in the repository:
-https://github.com/EmeditWeb/paysplit-payment/blob/main/docs/TOOL-CHOICES.md
+https://github.com/xsthar/paysplit/blob/main/docs/TOOL-CHOICES.md
 
 LANGUAGE AND FRAMEWORKS
 
@@ -148,7 +148,7 @@ Webshare (a fixed internet address for payouts). Flutterwave only accepts transf
 
 QUALITY
 
-Vitest and fast-check. 270 API tests, including a full journey from sign-up to receipt on a real database, plus tests that try thousands of random salaries and rules to prove no kobo is created or lost.
+Vitest and fast-check cover the API and split calculations. The database journey from sign-up to receipt requires a separate test database. Database tests skip when DATABASE_URL is absent.
 
 Biome (linting and formatting), Scalar (the API documentation page), pino (logs with private fields removed), dotenvx (keys encrypted on disk).
 
