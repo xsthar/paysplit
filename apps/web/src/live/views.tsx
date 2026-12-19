@@ -4,7 +4,7 @@ import { useAuth, useClerk, useSession, useUser } from "@clerk/nextjs";
 import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import type { SessionWithActivitiesResource } from "@clerk/nextjs/types";
 import type { KycState, MoneySummary, NotificationPreferences, SetupState } from "@paysplit/contracts";
-import type { CursorPage } from "@paysplit/ui";
+import { Button, type CursorPage } from "@paysplit/ui";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { describe } from "@/auth/auth-flow";
@@ -33,10 +33,12 @@ const zero = { amountMinor: 0, currency: "NGN" } as const;
 
 export function LiveDashboard({
   data,
+  canRetryAccount,
   testSalary,
   runNow,
 }: {
   data: DashboardData;
+  canRetryAccount?: boolean;
   /** Test mode only. */
   testSalary?: boolean;
   runNow?: MoneySummary["runNow"];
@@ -46,6 +48,21 @@ export function LiveDashboard({
   const router = useRouter();
   const [notice, show] = useNotice();
   const [statement, exportStatement] = useStatement();
+  const [retrying, setRetrying] = useState(false);
+  async function retryAccount() {
+    if (retrying || !canRetryAccount) return;
+    setRetrying(true);
+    try {
+      const result = await kycApi.retryAccount(await getToken());
+      if (!result.salaryAccount) throw new Error("Your account is still pending. Please try again later.");
+      router.refresh();
+      show({ tone: "success", title: "Your salary account is ready." });
+    } catch (err) {
+      show({ tone: "danger", title: err instanceof Error ? err.message : "Account setup failed." });
+    } finally {
+      setRetrying(false);
+    }
+  }
   async function saveRead(save: (token: string | null) => Promise<unknown>) {
     try {
       await save(await getToken());
@@ -61,16 +78,20 @@ export function LiveDashboard({
       <DashboardScreen
         data={data}
         runRules={runNow?.parts.length ? <RunNow plan={runNow} /> : null}
-        {...(data.salaryAccount.status === "active"
-          ? {
-              accountAction: (close) => (
-                <>
-                  {testSalary ? <TestSalary received={data.received} onSent={close} /> : null}
-                  <SendMoney />
-                </>
-              ),
-            }
-          : {})}
+        accountAction={(close) =>
+          data.salaryAccount.status === "active" ? (
+            <>
+              {testSalary ? <TestSalary received={data.received} onSent={close} /> : null}
+              <SendMoney />
+            </>
+          ) : canRetryAccount ? (
+            <div className="mt-4">
+              <Button disabled={retrying} onClick={() => void retryAccount()}>
+                {retrying ? "Setting up account…" : "Retry account setup"}
+              </Button>
+            </div>
+          ) : null
+        }
         onReadNotification={(id) => saveRead((token) => moneyApi.readNotification(token, id))}
         onReadAllNotifications={(upTo) => saveRead((token) => moneyApi.readNotifications(token, upTo))}
         onExport={exportStatement}

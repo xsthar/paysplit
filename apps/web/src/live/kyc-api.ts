@@ -5,6 +5,7 @@ export type LivenessChallenge = { prompts: { key: string; text: string }[]; expi
 
 export const kycApi = {
   state: (token: string | null) => call<KycState>(token, "/v1/kyc"),
+  retryAccount: (token: string | null) => call<KycState>(token, "/v1/kyc/salary-account", { method: "POST" }),
   profile: (token: string | null, input: { country: string; phoneNumber: string }) =>
     call<KycState>(token, "/v1/kyc/profile", json("PUT", input)),
   identity: (token: string | null, input: { method: "bvn" | "nin"; number: string }) =>
