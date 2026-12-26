@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { loadEnv } from "./env.js";
 
+describe("optional email configuration", () => {
+  it("keeps the API available when email settings are invalid", () => {
+    const env = loadEnv({ EMAIL_FROM: "encrypted:example", SMTP_PASSWORD: "encrypted:example" });
+    expect(env.EMAIL_FROM).toBeUndefined();
+    expect(env.SMTP_PASSWORD).toBeUndefined();
+  });
+
+  it("accepts a configured sender and SMTP password", () => {
+    const env = loadEnv({ EMAIL_FROM: "PaySplit <mail@example.com>", SMTP_PASSWORD: "test-password-long-enough" });
+    expect(env.EMAIL_FROM).toContain("@");
+    expect(env.SMTP_PASSWORD).toBeDefined();
+  });
+});
+
 describe("the payout proxy setting", () => {
   const read = (PAYOUT_PROXY: string) => loadEnv({ PAYOUT_PROXY }).PAYOUT_PROXY;
 

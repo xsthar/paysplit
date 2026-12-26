@@ -19,6 +19,9 @@ import { createIdSecrets } from "./secrets.js";
 
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL);
+if ((process.env.SMTP_PASSWORD && !env.SMTP_PASSWORD) || (process.env.EMAIL_FROM && !env.EMAIL_FROM)) {
+  logger.warn("Email configuration is invalid. Emails will remain queued until it is corrected.");
+}
 const db = env.DATABASE_URL ? createDb(env.DATABASE_URL) : undefined;
 
 const provider = env.FLUTTERWAVE_SECRET_KEY
