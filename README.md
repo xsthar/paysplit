@@ -8,6 +8,7 @@ PaySplit is a test-mode salary splitting platform. Members allocate incoming sal
 | Staff portal | [Open admin](https://paysplit-admin-sigma.vercel.app) |
 | API reference | [Interactive documentation](https://xsthar-paysplit-api.vercel.app/docs) |
 | OpenAPI 3.1 | [JSON specification](https://xsthar-paysplit-api.vercel.app/v1/openapi.json) |
+| API health | [Liveness check](https://xsthar-paysplit-api.vercel.app/v1/health) |
 | API readiness | [Readiness check](https://xsthar-paysplit-api.vercel.app/v1/ready) |
 
 The replica is intended for sandbox testing. Provider credentials and database configuration are managed separately from the source code.
@@ -295,6 +296,10 @@ The `details` array is optional and can include field-level validation errors. H
 | Staff                      | `/v1/admin/summary`, `/v1/admin/members`, `/v1/admin/salaries`, `/v1/admin/notifications`, `/v1/admin/audit-log`                                                             |
 
 [Interactive API reference](https://xsthar-paysplit-api.vercel.app/docs) · [Deployed OpenAPI JSON](https://xsthar-paysplit-api.vercel.app/v1/openapi.json)
+
+[API health](https://xsthar-paysplit-api.vercel.app/v1/health) · [API readiness](https://xsthar-paysplit-api.vercel.app/v1/ready)
+
+Health reports whether the API is running. Readiness checks database connectivity and returns 503 when the database is unavailable or not configured.
 
 The interactive reference is served by Scalar. The JSON specification is OpenAPI 3.1 and can also be imported into Swagger tooling. For local development, use [http://localhost:4000/docs](http://localhost:4000/docs) and [http://localhost:4000/v1/openapi.json](http://localhost:4000/v1/openapi.json). Use a development session token only with the matching API environment.
 
