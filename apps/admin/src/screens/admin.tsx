@@ -471,6 +471,7 @@ const auditLabels = {
   kyc_approved: "Approved verification",
   kyc_rejected: "Rejected verification",
   kyc_retry_asked: "Asked for another try",
+  kyc_review_needed: "Waiting for review",
   test_salary_started: "Started a test salary",
   sign_up: "Signed up",
   sign_in: "Signed in",
@@ -486,6 +487,7 @@ const auditLabels = {
   provider_down: "Provider not answering",
   daily_check: "Daily check",
   webhook_refused: "Webhook refused",
+  email_failed: "Email not sent",
 } as const satisfies Record<AuditEntry["action"], string>;
 
 /** The log's sections, in order, as in the filter chips. */
@@ -908,9 +910,9 @@ export function AdminUsers({
       key: "action",
       label: "Action",
       render: (member) => (
-        <div className="flex flex-wrap items-center justify-end gap-x-1">
+        <div className="flex flex-nowrap items-center justify-end gap-2">
           {onPay && canBePaid(member) ? (
-            <Button size="sm" className="px-2 text-xs" onClick={() => onPay(member)}>
+            <Button size="sm" className="h-11! whitespace-nowrap px-3! text-xs" onClick={() => onPay(member)}>
               Pay salary
             </Button>
           ) : member.salaryReceived.amountMinor > 0 ? (

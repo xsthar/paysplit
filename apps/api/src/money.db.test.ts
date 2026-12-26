@@ -1,7 +1,17 @@
-import { beneficiaries, createDb, type Db, eq, ledgerAccounts, members, sql } from "@paysplit/db";
+import {
+  beneficiaries,
+  createDb,
+  type Db,
+  emailOutbox,
+  eq,
+  ledgerAccounts,
+  members,
+  sql,
+} from "@paysplit/db";
 import { accounts, displayBalance } from "@paysplit/domain";
 import { describe, expect, it } from "vitest";
 import { createAccountStore } from "./account-store.js";
+import { createKycStore } from "./kyc-store.js";
 import { createLogger } from "./logger.js";
 import { createMoney } from "./money.js";
 import { createMoneyStore } from "./money-store.js";
@@ -21,14 +31,25 @@ describe.skipIf(!url)("money in Postgres", { timeout: 60_000 }, () => {
     const stamp = Date.now().toString(36);
     const a = `user_A${stamp}`;
     const b = `user_B${stamp}`;
-    for (const id of [a, b])
+    const payments = createSimulatedProvider();
+    const kyc = createKycStore(tx);
+    for (const id of [a, b]) {
       await tx.insert(members).values({ id, email: "t@example.com", firstName: "T", lastName: "Est" });
+      // Salaries only reach members with a salary account at the payment provider, as in the app.
+      await kyc.provisionAccount(id, payments.name, async () => ({
+        accountNumber: "9900000000",
+        bankName: "Test Bank",
+        accountName: "T Est",
+        providerReference: `order-${id}`,
+      }));
+    }
     const split = createSplitStore(tx);
     const store = createMoneyStore(tx);
     const background: Promise<unknown>[] = [];
     const services = {
       money: store,
-      payments: createSimulatedProvider(),
+      kyc,
+      payments,
       realtime: { publish: async () => {}, access: async () => null },
       background: (work: Promise<unknown>) => void background.push(work),
     } as unknown as Services;
@@ -89,12 +110,34 @@ describe.skipIf(!url)("money in Postgres", { timeout: 60_000 }, () => {
         if (err !== undo) throw err;
       });
 
+  const emailsTo = (tx: Db, memberId: string) =>
+    tx.select().from(emailOutbox).where(eq(emailOutbox.memberId, memberId));
+
   const pay = (memberId: string, amountKobo = naira(100_000)) => ({
     reference: `ps-acct-${memberId}`,
     providerReference: `test-${memberId}`,
     amountKobo,
     senderName: "Talent Nation",
     receivedAt: new Date(),
+  });
+
+  it("adds up a month for the summary email", async () => {
+    await rolledBack(async ({ a, money, store, settled }) => {
+      const from = new Date(Date.now() - 86_400_000);
+      await money.receive(pay(a));
+      await settled();
+      const totals = (await store.monthTotals(from, new Date(Date.now() + 86_400_000))).find(
+        (t) => t.memberId === a,
+      );
+      expect(totals).toEqual({
+        memberId: a,
+        receivedKobo: naira(100_000),
+        walletsKobo: naira(20_000),
+        banksKobo: naira(30_000),
+        failed: 0,
+      });
+      expect((await store.monthTotals(from, from)).find((t) => t.memberId === a)).toBeUndefined();
+    });
   });
 
   it("credits a salary once, splits it, pays out, and the ledger agrees", async () => {
@@ -111,6 +154,11 @@ describe.skipIf(!url)("money in Postgres", { timeout: 60_000 }, () => {
       expect((await balance(accounts.payoutInFlight)) - flying).toBe(0n);
 
       expect(await store.brokenAccounts()).toEqual([]);
+      // The salary was reported twice but emailed once, and the transfer has its receipt email.
+      expect((await emailsTo(tx, a)).map((e) => e.key.split(":")[0]).sort()).toEqual([
+        "payout-sent",
+        "salary",
+      ]);
 
       const summary = await money.summary(a);
       expect(summary).toMatchObject({
@@ -196,12 +244,19 @@ describe.skipIf(!url)("money in Postgres", { timeout: 60_000 }, () => {
     await rolledBack(async ({ a, money, balance, payee, wallet, settled }, tx) => {
       await money.receive(pay(a));
       expect(await balance(accounts.salary(a))).toBe(naira(80_000));
+      expect((await emailsTo(tx, a)).find((e) => e.key.startsWith("payout-failed:"))).toMatchObject({
+        subject: "Transfer to ADA failed",
+      });
       const [failed] = (await money.transactions(a, { type: "beneficiary" })).data;
       expect(failed).toMatchObject({
         status: "failed",
         reason: expect.stringContaining("back in your salary"),
       });
-      expect((await money.summary(a)).runNow.parts).toMatchObject([{ name: "ADA" }]);
+      expect((await money.summary(a)).runNow).toMatchObject({
+        parts: [{ name: "ADA" }],
+        fromSalary: { amountMinor: 3_000_000 },
+        fromBalance: { amountMinor: 0 },
+      });
 
       await tx
         .update(beneficiaries)
@@ -214,6 +269,30 @@ describe.skipIf(!url)("money in Postgres", { timeout: 60_000 }, () => {
       await expect(money.runNow(a)).rejects.toMatchObject({ code: "CONFLICT" });
       expect(await balance(accounts.salary(a))).toBe(naira(50_000));
     }, "0690000001");
+  });
+
+  it("says before Run Now how much comes from the newest salary and how much from older money", async () => {
+    await rolledBack(async ({ a, money, balance, settled }) => {
+      await money.receive(pay(a));
+      await settled();
+      expect(await balance(accounts.salary(a))).toBe(naira(50_000));
+      // A small salary: the 20% rule takes ₦2,000, and the ₦30,000 rule doesn't fit in the ₦8,000 left.
+      await money.receive({
+        ...pay(a, naira(10_000)),
+        providerReference: `test-small-${a}`,
+        receivedAt: new Date(Date.now() + 1000),
+      });
+      expect(await balance(accounts.salary(a))).toBe(naira(58_000));
+
+      expect((await money.summary(a)).runNow).toMatchObject({
+        total: { amountMinor: 3_000_000 },
+        fromSalary: { amountMinor: 800_000 },
+        fromBalance: { amountMinor: 2_200_000 },
+      });
+      await money.runNow(a);
+      await settled();
+      expect(await balance(accounts.salary(a))).toBe(naira(28_000));
+    });
   });
 
   it("leaves out salary and split news when the member turned it off, but never a failure", async () => {
@@ -291,6 +370,9 @@ describe.skipIf(!url)("money in Postgres", { timeout: 60_000 }, () => {
       await money.sendToMember(a, send);
       expect(await balance(accounts.salary(a))).toBe(before - naira(10_000));
       expect(await balance(accounts.salary(b))).toBe(naira(10_000));
+      // Sent twice with one key: one receipt each, for the sender and the recipient.
+      expect((await emailsTo(tx, a)).filter((e) => e.key.startsWith("member-sent:"))).toHaveLength(1);
+      expect((await emailsTo(tx, b)).filter((e) => e.key.startsWith("member-received:"))).toHaveLength(1);
 
       await expect(
         money.sendToMember(a, { ...send, key: crypto.randomUUID(), amountKobo: before }),

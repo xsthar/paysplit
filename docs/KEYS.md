@@ -55,7 +55,7 @@ Production keys for the live site go into Vercel separately (covered in the depl
 7. Copy the **Secret key** (`sk_test_...`) and run `pnpm secrets:set CLERK_SECRET_KEY`.
 8. Optional, for sign-ins and sign-outs in the activity log (`CLERK_WEBHOOK_SIGNING_SECRET`): **Configure > Webhooks >
    Add Endpoint**. Endpoint URL: `https://paysplit-api.vercel.app/v1/webhooks/clerk`. Subscribe to `user.created`,
-   `session.created`, `session.ended`, `session.removed` and `session.revoked`. Create it, copy the **Signing Secret**
+   `user.deleted`, `session.created`, `session.ended`, `session.removed` and `session.revoked`. Create it, copy the **Signing Secret**
    (`whsec_...`), run `pnpm secrets:set CLERK_WEBHOOK_SIGNING_SECRET`, and add it to the API project on Vercel.
 
 ### 3. Flutterwave (payments, test mode) → `FLUTTERWAVE_SECRET_KEY`
@@ -133,6 +133,12 @@ Flutterwave only accepts payouts from listed addresses, and Vercel's address cha
 2. Pick one proxy. Run `pnpm secrets:set PAYOUT_PROXY` and paste it as `address:port:user:password`. It is a secret.
 3. Add that proxy's address in Flutterwave under **Settings → IP Whitelisting**.
 4. Add `PAYOUT_PROXY` to the `paysplit-api` project on Vercel as a **Secret**, then redeploy.
+
+### 7a. ZeptoMail (email) → `SMTP_PASSWORD`, `EMAIL_FROM`
+
+Talent Nation's role brief gives an SMTP login for ZeptoMail. `SMTP_PASSWORD` is its password (the user name is always
+`emailapikey`). `EMAIL_FROM` is the sender, for example `PaySplit <noreply@talentnation.ai>`; it must be on a domain
+verified in that ZeptoMail account. Without them, emails wait in the queue and are sent once the keys are added.
 
 ### 8. Vercel (hosting): no key in `.env`
 

@@ -79,7 +79,8 @@ const lookupable = (to: string) => {
  * the member's full name shows under the box, like a bank's account name check, so a typo can't send money to the
  * wrong person.
  */
-export function SendMoney() {
+/** `locked` until the member is verified: the button shows faded and says why instead of opening. */
+export function SendMoney({ locked = false }: { locked?: boolean }) {
   const { getToken } = useAuth();
   const router = useRouter();
   const [notice, show] = useNotice("corner");
@@ -155,7 +156,19 @@ export function SendMoney() {
   return (
     <div className="mt-2 grid gap-2">
       {pinDialog}
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button
+        variant="outline"
+        aria-disabled={locked}
+        className={locked ? "opacity-50" : undefined}
+        onClick={() =>
+          locked
+            ? show({
+                tone: "info",
+                title: "Complete your identity verification first. Then you can send money.",
+              })
+            : setOpen(true)
+        }
+      >
         Send to a PaySplit member
       </Button>
       <Modal
@@ -220,10 +233,14 @@ export function SendMoney() {
   );
 }
 
-/** Offers to split what is left of the newest salary, and shows exactly what will happen first. */
+/**
+ * Offers to split what is left of the newest salary, and shows exactly what will happen first, including how much
+ * comes from older money in the salary account (owner decision D1). The PIN is asked only after this.
+ */
 export function RunNow({ plan }: { plan: MoneySummary["runNow"] }) {
   const { ongoing, runRules } = usePayments();
   const [open, setOpen] = useState(false);
+  const usesBalance = plan.fromBalance.amountMinor > 0;
   function confirm() {
     setOpen(false);
     runRules();
@@ -233,7 +250,11 @@ export function RunNow({ plan }: { plan: MoneySummary["runNow"] }) {
       {plan.parts.length ? (
         <Banner
           title="Money left to split"
-          text={`Your rules can still split ${formatMoney(plan.total)} of your last salary.`}
+          text={
+            usesBalance
+              ? `Your rules can still pay ${formatMoney(plan.total)}: ${formatMoney(plan.fromSalary)} from your last salary and ${formatMoney(plan.fromBalance)} from your balance.`
+              : `Your rules can still split ${formatMoney(plan.total)} of your last salary.`
+          }
           action={
             <Button data-guide-anchor="run-now" disabled={ongoing} onClick={() => setOpen(true)}>
               Run now
@@ -245,13 +266,17 @@ export function RunNow({ plan }: { plan: MoneySummary["runNow"] }) {
         open={open}
         onClose={() => setOpen(false)}
         title="Run your split rules now?"
-        description="This is what will move out of your salary account."
+        description={
+          usesBalance
+            ? `Your last salary only has ${formatMoney(plan.fromSalary)} left, so ${formatMoney(plan.fromBalance)} will come from money already in your salary account.`
+            : "This is what will move out of your salary account."
+        }
         actions={
           <>
             <Button variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={confirm}>Run now</Button>
+            <Button onClick={confirm}>{usesBalance ? "Use my balance and run" : "Run now"}</Button>
           </>
         }
       >
@@ -259,6 +284,12 @@ export function RunNow({ plan }: { plan: MoneySummary["runNow"] }) {
           items={[
             ...plan.parts.map((p) => ({ label: p.name, value: formatMoney(p.money) })),
             { label: "Total", value: formatMoney(plan.total) },
+            ...(usesBalance
+              ? [
+                  { label: "From your last salary", value: formatMoney(plan.fromSalary) },
+                  { label: "From your balance", value: formatMoney(plan.fromBalance) },
+                ]
+              : []),
           ]}
         />
       </Modal>

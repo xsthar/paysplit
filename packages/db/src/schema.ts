@@ -83,6 +83,11 @@ export const members = pgTable(
     phoneNumber: text("phone_number"),
     kycStatus: text("kyc_status", { enum: kycStatuses }).notNull().default("not_started"),
     kycUpdatedAt: timestamp("kyc_updated_at", { withTimezone: true }),
+    /**
+     * Set when the person deleted their sign-in but has money history, which is kept: their personal details are
+     * erased and nothing can move. A member with no money history is deleted outright instead.
+     */
+    closedAt: timestamp("closed_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -363,6 +368,7 @@ export const auditActions = [
   "kyc_approved",
   "kyc_rejected",
   "kyc_retry_asked",
+  "kyc_review_needed",
   "test_salary_started",
   // Auth
   "sign_up",
@@ -382,6 +388,7 @@ export const auditActions = [
   "provider_down",
   "daily_check",
   "webhook_refused",
+  "email_failed",
 ] as const;
 
 /**
@@ -405,9 +412,12 @@ export const auditLog = pgTable(
     /** For sign-ins: the browser and device type, and the approximate city, from Clerk. Never an IP address. */
     device: text("device"),
     city: text("city"),
+    /** The provider's id for the event that caused this entry, so a message sent twice is logged once. */
+    eventId: text("event_id"),
     createdAt: createdAt(),
   },
   (t) => [
+    uniqueIndex("audit_log_event").on(t.eventId),
     index("audit_log_created").on(t.createdAt, t.id),
     index("audit_log_member").on(t.memberId),
     index("audit_log_category").on(t.category, t.createdAt),
@@ -430,6 +440,33 @@ export const notifications = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("notifications_member").on(t.memberId, t.createdAt)],
+);
+
+/**
+ * Emails waiting to be sent, or already sent. A money email is written in the same transaction as the money movement,
+ * so it can never describe something that rolled back. `key` names the event, so the same event is emailed once.
+ */
+export const emailOutbox = pgTable(
+  "email_outbox",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => members.id),
+    key: text("key").notNull().unique(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    /** A path in the web app, such as /transactions, shown as a button. */
+    link: text("link"),
+    status: text("status", { enum: ["pending", "sending", "sent", "failed"] })
+      .notNull()
+      .default("pending"),
+    tries: integer("tries").notNull().default(0),
+    error: text("error"),
+    createdAt: createdAt(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [index("email_outbox_member").on(t.memberId, t.status)],
 );
 
 /**

@@ -29,6 +29,8 @@ export default async function Page() {
       }}
       runNow={money.summary.runNow}
       canRetryAccount={kyc?.status === "approved" && !kyc.salaryAccount}
+      verified={kyc?.status === "approved"}
+      verified={kyc?.status === "approved"}
       // Only offered in test mode, to verified members, and only once there are rules to run.
       testSalary={!!setup.testAccount && setup.nextStep === "complete" && kyc?.status === "approved"}
     />

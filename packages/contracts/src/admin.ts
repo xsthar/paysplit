@@ -119,6 +119,7 @@ export const logActions = [
   "kyc_approved",
   "kyc_rejected",
   "kyc_retry_asked",
+  "kyc_review_needed",
   "test_salary_started",
   "sign_up",
   "sign_in",
@@ -134,6 +135,7 @@ export const logActions = [
   "provider_down",
   "daily_check",
   "webhook_refused",
+  "email_failed",
 ] as const;
 
 export const AuditEntry = z.object({

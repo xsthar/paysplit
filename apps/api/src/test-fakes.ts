@@ -1,6 +1,6 @@
 // In-memory stand-ins for Clerk, Neon, Blob, Dojah and Flutterwave that record what the routes did. Tests only.
 import { randomBytes } from "node:crypto";
-import type { OnboardingStage } from "@paysplit/contracts";
+import { notificationPreferencesFrom, type OnboardingStage } from "@paysplit/contracts";
 import type {
   Beneficiary,
   FileRecord,
@@ -13,6 +13,7 @@ import type {
   TwoFactorRow,
 } from "@paysplit/db";
 import type { IdentityRecord, LivenessReading, PayoutResult } from "@paysplit/domain";
+import type { EmailInput } from "./email.js";
 import { createSimulatedProvider } from "./providers/simulated.js";
 import { createTestCards } from "./providers/test-card.js";
 import { createIdSecrets } from "./secrets.js";
@@ -57,6 +58,14 @@ export function fakeServices(opts: { enforcesNames?: boolean } = {}) {
   const usedRules = new Set<string>();
   const cards = new Map<string, PaymentCardRow>();
   const audit: NewAudit[] = [];
+  /** Emails queued, and what the fake mailer "sent". Set `emails.failing` to make sending fail. */
+  const emails = {
+    queued: [] as (EmailInput & { id: string; memberId: string; status: string; tries: number })[],
+    sent: [] as { to: string; subject: string; text: string; html: string }[],
+    failing: false,
+    /** While set, sending waits for it: a mail server that hasn't answered yet. */
+    stalled: null as Promise<void> | null,
+  };
   const twoFactor = new Map<string, TwoFactorRow>();
   const staffNotes: (StaffNotificationInput & { id: string; createdAt: string; readBy: Set<string> })[] = [];
   const pins = new Map<string, { pinHash: string; failedTries: number; lockedUntil: Date | null }>();
@@ -98,6 +107,13 @@ export function fakeServices(opts: { enforcesNames?: boolean } = {}) {
   /** Records what the money service asked for. The real store's rules are tested against Postgres. */
   const money = {
     salaries: [] as { memberId: string; providerReference: string; amountKobo: bigint }[],
+    monthTotals: [] as {
+      memberId: string;
+      receivedKobo: bigint;
+      walletsKobo: bigint;
+      banksKobo: bigint;
+      failed: number;
+    }[],
     paydayMembers: [] as { id: string; email: string; payday: number; expectedSalaryKobo: bigint }[],
     transfers: [] as { reference: string; fromId: string; toId: string; amountKobo: bigint }[],
     payouts: [] as OpenPayout[],
@@ -151,6 +167,7 @@ export function fakeServices(opts: { enforcesNames?: boolean } = {}) {
           id,
           accountId: String(100_000_001 + members.size),
           username: null,
+          closedAt: null,
           notificationPreferences: {},
           email,
           firstName,
@@ -196,6 +213,16 @@ export function fakeServices(opts: { enforcesNames?: boolean } = {}) {
         [...members.values()].flatMap((m) =>
           m.username && usernames.includes(m.username) ? m.username : [],
         ),
+      erase: async (memberId) => {
+        const row = members.get(memberId);
+        if (!row) return "unknown";
+        if (money.salaries.some((x) => x.memberId === memberId)) {
+          members.set(memberId, { ...row, closedAt: new Date(), firstName: "Closed", lastName: "account" });
+          return "closed";
+        }
+        members.delete(memberId);
+        return "deleted";
+      },
     },
     staffNotifications: {
       add: async (n) => {
@@ -303,6 +330,15 @@ export function fakeServices(opts: { enforcesNames?: boolean } = {}) {
       }),
       salaries: async () => ({ rows: [], next: null }),
       auditLog: async () => ({ rows: [], next: null }),
+      signedInFromBefore: async (memberId, place, eventId) =>
+        audit.some(
+          (a) =>
+            a.memberId === memberId &&
+            a.action === "sign_in" &&
+            a.eventId !== eventId &&
+            a.device === place.device &&
+            a.city === place.city,
+        ),
       logCounts: async () => {
         const counts = { auth: 0, activity: 0, staff: 0, navigation: 0, system: 0 };
         for (const e of audit) counts[e.category ?? "staff"]++;
@@ -310,6 +346,7 @@ export function fakeServices(opts: { enforcesNames?: boolean } = {}) {
       },
       purgeOldLogs: async () => 0,
       recordAudit: async (entry) => {
+        if (entry.eventId && audit.some((a) => a.eventId === entry.eventId)) return;
         audit.push(entry);
       },
     },
@@ -383,6 +420,50 @@ export function fakeServices(opts: { enforcesNames?: boolean } = {}) {
       publishStaff: async () => {},
       access: async (id, to) => ({ url: `https://realtime.test/${to === "staff" ? "staff" : id}` }),
     },
+    email: {
+      queue: async (memberId, email) => {
+        if (emails.queued.some((e) => e.key === email.key)) return;
+        const prefs = notificationPreferencesFrom(members.get(memberId)?.notificationPreferences);
+        if (email.follows !== "always" && !prefs[email.follows]) return;
+        emails.queued.push({ ...email, id: crypto.randomUUID(), memberId, status: "pending", tries: 0 });
+      },
+      claim: async (memberId, limit) =>
+        emails.queued
+          .filter((e) => e.status === "pending" && (!memberId || e.memberId === memberId))
+          .slice(0, limit)
+          .map((e) => {
+            e.status = "sending";
+            e.tries++;
+            return {
+              id: e.id,
+              memberId: e.memberId,
+              to: `${e.memberId}@example.com`,
+              firstName: members.get(e.memberId)?.firstName ?? "",
+              subject: e.subject,
+              body: e.body,
+              link: e.link ?? null,
+            };
+          }),
+      sent: async (id) => {
+        const e = emails.queued.find((x) => x.id === id);
+        if (e) e.status = "sent";
+      },
+      failed: async (id) => {
+        const e = emails.queued.find((x) => x.id === id);
+        if (!e) return false;
+        e.status = e.tries >= 3 ? "failed" : "pending";
+        return e.status === "failed";
+      },
+      abandonStuck: async () => 0,
+    },
+    mailer: {
+      webUrl: "http://localhost:3000",
+      send: async (message) => {
+        if (emails.stalled) await emails.stalled;
+        if (emails.failing) throw new Error("SMTP refused");
+        emails.sent.push(message);
+      },
+    },
     money: {
       receiveSalary: async (p) => {
         if (!members.has(p.memberId)) return "unknown_member";
@@ -395,6 +476,7 @@ export function fakeServices(opts: { enforcesNames?: boolean } = {}) {
       salariesSince: async (memberId) => money.salaries.filter((p) => p.memberId === memberId).length,
       paydayMembers: async () => money.paydayMembers,
       brokenAccounts: async () => money.broken,
+      monthTotals: async () => money.monthTotals,
       openPayouts: async ({ memberId }) =>
         money.payouts.filter((p) => !memberId || p.memberId === memberId).map((p) => ({ ...p })),
       claimPayout: async (reference) => {
@@ -667,6 +749,7 @@ export function fakeServices(opts: { enforcesNames?: boolean } = {}) {
     checks,
     accounts,
     audit,
+    emails,
     counts,
     cards,
     money,

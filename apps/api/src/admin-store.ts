@@ -163,6 +163,15 @@ export function createAdminStore(db: Db): AdminStore {
       }));
     },
 
+    async signedInFromBefore(memberId, place, eventId) {
+      const { rows } = await db.execute(sql`
+        select 1 from audit_log
+        where member_id = ${memberId} and action = 'sign_in' and event_id is distinct from ${eventId ?? null}
+          and device is not distinct from ${place.device} and city is not distinct from ${place.city}
+        limit 1`);
+      return rows.length > 0;
+    },
+
     async logCounts(memberId) {
       const { rows } = await db.execute<{ category: AuditRow["category"]; n: number }>(sql`
         select category, count(*)::int as n from audit_log
@@ -181,7 +190,8 @@ export function createAdminStore(db: Db): AdminStore {
     },
 
     async recordAudit(entry) {
-      await db.insert(auditLog).values(entry);
+      // A repeated provider event (same eventId) is already logged, so it is skipped.
+      await db.insert(auditLog).values(entry).onConflictDoNothing();
     },
   };
 }

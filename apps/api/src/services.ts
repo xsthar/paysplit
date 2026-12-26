@@ -30,6 +30,7 @@ import type {
   SalaryAccountProvider,
   VerificationProvider,
 } from "@paysplit/domain";
+import type { EmailStore, Mailer } from "./email.js";
 import type { IdSecrets } from "./secrets.js";
 
 export type StaffNotificationInput = {
@@ -105,6 +106,10 @@ export type Services = {
   salaryAccounts: SalaryAccountProvider;
   split: SplitStore;
   money: MoneyStore;
+  /** Emails waiting to be sent, and those sent. */
+  email: EmailStore;
+  /** Null when email isn't set up: emails then wait in the queue. */
+  mailer: Mailer | null;
   payments: Payments;
   /**
    * Lets work go on after the answer was sent. On Vercel an instance may otherwise stop with the answer. It must be safe
@@ -156,6 +161,12 @@ export type AccountStore = {
   setNotificationPreferences(memberId: string, patch: NotificationPreferencesPatch): Promise<unknown>;
   /** Which of these usernames someone already has. */
   takenUsernames(usernames: string[]): Promise<string[]>;
+  /**
+   * After the person's sign-in was deleted. With no money history the member and everything about them is deleted,
+   * activity log entries included. With money history, which must be kept, the member is closed instead: their
+   * personal details are erased, their rules paused and their sign-in secrets removed. `unknown`: no such member.
+   */
+  erase(memberId: string): Promise<"deleted" | "closed" | "unknown">;
 };
 
 export type KycStore = {
@@ -209,7 +220,7 @@ export type KycStore = {
 };
 
 export type NewAudit = Pick<AuditRow, "actorId" | "actorName" | "action" | "memberId" | "detail"> &
-  Partial<Pick<AuditRow, "category" | "level" | "device" | "city">>;
+  Partial<Pick<AuditRow, "category" | "level" | "device" | "city" | "eventId">>;
 export type LogFilter = { category: AuditRow["category"] | null; memberId: string | null };
 /** Where the next page starts: the last row's time, exactly as the database has it, and its id. */
 export type PageAfter = { at: string; id: string };
@@ -246,9 +257,18 @@ export type AdminStore = {
       } | null;
     }>
   >;
-  auditLog(page: Page, filter: LogFilter): Promise<PageOf<AuditRow & { memberName: string | null }>>;
+  auditLog(
+    page: Page,
+    filter: LogFilter,
+  ): Promise<PageOf<Omit<AuditRow, "eventId"> & { memberName: string | null }>>;
   /** Entries in each section over the last 90 days, for the filter chips. */
   logCounts(memberId: string | null): Promise<Record<AuditRow["category"], number>>;
+  /** Whether the member signed in from this device and city before, not counting the sign-in with this event id. */
+  signedInFromBefore(
+    memberId: string,
+    place: { device: string | null; city: string | null },
+    eventId: string | undefined,
+  ): Promise<boolean>;
   /** Deletes entries older than 90 days, except staff actions. Returns how many went. */
   purgeOldLogs(): Promise<number>;
   recordAudit(entry: NewAudit): Promise<void>;
@@ -361,6 +381,13 @@ export type MoneyStore = {
   paydayMembers(): Promise<{ id: string; email: string; payday: number; expectedSalaryKobo: bigint }[]>;
   /** Ledger accounts whose cached balance differs from their postings. Should always be empty. */
   brokenAccounts(): Promise<string[]>;
+  /** Each member's money in [from, to): salaries received, moved to wallets, paid to banks, and failed transfers. */
+  monthTotals(
+    from: Date,
+    to: Date,
+  ): Promise<
+    { memberId: string; receivedKobo: bigint; walletsKobo: bigint; banksKobo: bigint; failed: number }[]
+  >;
   /** Payouts with no final answer yet, oldest first. */
   openPayouts(filter: {
     memberId?: string | undefined;
