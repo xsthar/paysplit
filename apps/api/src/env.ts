@@ -10,6 +10,7 @@ const EnvSchema = z.object({
   DATABASE_URL: z.string().min(1).optional(),
   CLERK_SECRET_KEY: z.string().min(1).optional(),
   BLOB_READ_WRITE_TOKEN: z.string().min(1).optional(),
+  REPLICA_BLOB_READ_WRITE_TOKEN: z.string().min(1).optional(),
   DOJAH_APP_ID: z.string().min(1).optional(),
   DOJAH_SECRET_KEY: z.string().min(1).optional(),
   /** https://sandbox.dojah.io for test numbers, https://api.dojah.io for real people. */

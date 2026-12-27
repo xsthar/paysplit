@@ -31,10 +31,13 @@ const provider = env.FLUTTERWAVE_SECRET_KEY
     })
   : createSimulatedProvider();
 
+// The replica has its own store. Other deployments can keep using the standard token.
+const blobToken = env.REPLICA_BLOB_READ_WRITE_TOKEN ?? env.BLOB_READ_WRITE_TOKEN;
+
 const services =
   db &&
   env.CLERK_SECRET_KEY &&
-  env.BLOB_READ_WRITE_TOKEN &&
+  blobToken &&
   env.DOJAH_APP_ID &&
   env.DOJAH_SECRET_KEY &&
   env.KYC_ENCRYPTION_KEY &&
@@ -43,7 +46,7 @@ const services =
     ? createServices({
         db,
         clerkSecretKey: env.CLERK_SECRET_KEY,
-        blobToken: env.BLOB_READ_WRITE_TOKEN,
+        blobToken,
         authorizedParties: [env.WEB_URL, env.ADMIN_URL],
         verification: createDojahProvider({
           appId: env.DOJAH_APP_ID,
